@@ -1,0 +1,270 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerified() && request.auth.token.email == 'pisanwitsix@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidQuestion(data) {
+      return data.keys().hasAll([
+        'id', 'level', 'category', 'questionText', 'options',
+        'correctIndex', 'explanation', 'iconType', 'difficulty',
+        'active', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'level', 'category', 'questionText', 'options',
+        'correctIndex', 'explanation', 'iconType', 'difficulty',
+        'active', 'updatedBy', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.level in ['p1_3', 'p4_6']
+      && data.category is string && data.category.size() >= 2 && data.category.size() <= 120
+      && data.questionText is string && data.questionText.size() >= 4 && data.questionText.size() <= 1200
+      && data.options is list && data.options.size() == 4
+      && data.options[0] is string && data.options[0].size() >= 1 && data.options[0].size() <= 300
+      && data.options[1] is string && data.options[1].size() >= 1 && data.options[1].size() <= 300
+      && data.options[2] is string && data.options[2].size() >= 1 && data.options[2].size() <= 300
+      && data.options[3] is string && data.options[3].size() >= 1 && data.options[3].size() <= 300
+      && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3
+      && data.explanation is string && data.explanation.size() >= 2 && data.explanation.size() <= 1500
+      && data.iconType is string && data.iconType.size() >= 1 && data.iconType.size() <= 40
+      && data.difficulty in ['easy', 'medium', 'hard']
+      && data.active is bool
+      && (!data.keys().hasAny(['updatedBy']) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerProfile(data, playerId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'gradeLevel', 'totalGames', 'bestScore', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'gradeLevel', 'classroom', 'school', 'totalGames', 'bestScore', 'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid == playerId && isValidId(data.uid)
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+      && data.gradeLevel in ['p1_3', 'p4_6']
+      && (!data.keys().hasAny(['classroom']) || (data.classroom is string && data.classroom.size() <= 50))
+      && (!data.keys().hasAny(['school']) || (data.school is string && data.school.size() <= 120))
+      && data.totalGames is int && data.totalGames >= 0 && data.totalGames <= 100000
+      && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 50
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerPrivateInfo(data, playerId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+      && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+      && data.uid is string && data.uid == playerId
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt'])
+      && data.uid is string && data.uid == adminId && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+      && data.role in ['super_admin', 'admin']
+      && data.createdAt is timestamp;
+    }
+
+    function isValidMatchHistory(data, matchId) {
+      return data.keys().hasAll([
+        'id', 'playerUid', 'playerName', 'level', 'score',
+        'totalQuestions', 'correctCount', 'wrongCount',
+        'accuracyPercent', 'elapsedSeconds', 'evaluationLabel', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'playerUid', 'playerName', 'classroom', 'level', 'score',
+        'totalQuestions', 'correctCount', 'wrongCount',
+        'accuracyPercent', 'elapsedSeconds', 'evaluationLabel', 'createdAt'
+      ])
+      && data.id is string && data.id == matchId && isValidId(data.id)
+      && data.playerUid is string && data.playerUid.size() >= 1 && data.playerUid.size() <= 128
+      && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 100
+      && (!data.keys().hasAny(['classroom']) || (data.classroom is string && data.classroom.size() <= 50))
+      && data.level in ['p1_3', 'p4_6']
+      && data.score is int && data.score >= 0 && data.score <= 50
+      && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 50
+      && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 50
+      && data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 50
+      && (data.correctCount + data.wrongCount) <= data.totalQuestions
+      && data.accuracyPercent is number && data.accuracyPercent >= 0 && data.accuracyPercent <= 100
+      && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 36000
+      && data.evaluationLabel is string && data.evaluationLabel.size() >= 1 && data.evaluationLabel.size() <= 60
+      && data.createdAt is timestamp;
+    }
+
+    function isValidGameSettings(data) {
+      return data.keys().hasAll(['timerEnabled', 'secondsPerQuestion', 'questionsPerRound', 'updatedAt'])
+      && data.keys().hasOnly(['timerEnabled', 'secondsPerQuestion', 'questionsPerRound', 'updatedBy', 'updatedAt'])
+      && data.timerEnabled is bool
+      && data.secondsPerQuestion is int && data.secondsPerQuestion >= 5 && data.secondsPerQuestion <= 300
+      && data.questionsPerRound is int && data.questionsPerRound >= 1 && data.questionsPerRound <= 50
+      && (!data.keys().hasAny(['updatedBy']) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+      && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Quiz Question Bank (500 questions)
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId) && (isAdmin() || existing().active == true);
+      allow list: if isAdmin() || (existing().active == true && existing().level in ['p1_3', 'p4_6']);
+      allow create: if isValidId(questionId)
+        && isAdmin()
+        && isValidQuestion(incoming())
+        && incoming().id == questionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(questionId)
+        && isAdmin()
+        && isValidQuestion(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'level', 'category', 'questionText', 'options', 'correctIndex',
+          'explanation', 'iconType', 'difficulty', 'active', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(questionId) && isAdmin();
+    }
+
+    // 2. Player Profiles (non-PII) + Isolated Private PII subcollection
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && (isOwner(playerId) || isAdmin());
+      allow list: if isAdmin() || (isVerified() && existing().uid == request.auth.uid);
+      allow create: if isValidId(playerId)
+        && isOwner(playerId)
+        && isValidPlayerProfile(incoming(), playerId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(playerId)
+        && isValidPlayerProfile(incoming(), playerId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(playerId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'gradeLevel', 'classroom', 'school', 'totalGames', 'bestScore', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(playerId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(playerId) && docId == 'info' && (isOwner(playerId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(playerId) && docId == 'info'
+          && isOwner(playerId)
+          && isValidPlayerPrivateInfo(incoming(), playerId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(playerId) && docId == 'info'
+          && isValidPlayerPrivateInfo(incoming(), playerId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (isOwner(playerId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(playerId) && docId == 'info' && isAdmin();
+      }
+    }
+
+    // 3. Admins Collection
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && (
+          isBootstrappedOwner() ||
+          isAdmin()
+        )
+        && isValidAdminUser(incoming(), adminId)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminUser(incoming(), adminId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role']);
+      allow delete: if isValidId(adminId) && isBootstrappedOwner() && adminId != request.auth.uid;
+    }
+
+    // 4. Match History
+    match /matchHistory/{matchId} {
+      allow get: if isValidId(matchId) && (isAdmin() || (isVerified() && existing().playerUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && existing().playerUid == request.auth.uid);
+      allow create: if isValidId(matchId)
+        && isVerified()
+        && isValidMatchHistory(incoming(), matchId)
+        && incoming().playerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(matchId) && isAdmin();
+    }
+
+    // 5. Global Game Settings
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'game';
+      allow list: if false;
+      allow create: if isValidId(settingId)
+        && settingId == 'game'
+        && isAdmin()
+        && isValidGameSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && settingId == 'game'
+        && isAdmin()
+        && isValidGameSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'timerEnabled', 'secondsPerQuestion', 'questionsPerRound', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

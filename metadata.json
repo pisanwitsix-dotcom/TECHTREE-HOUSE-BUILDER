@@ -1,0 +1,6 @@
+{
+  "name": "CODING QUIZ CHAMPIONSHIP",
+  "description": "เกมตอบคำถามวิชาวิทยาการคำนวณ (Coding) สำหรับนักเรียนระดับประถมศึกษาปีที่ 1–6 พร้อมคลังข้อสอบ 500 ข้อ ระบบสุ่มข้อสอบ จับเวลา เฉลยละเอียด และระบบจัดการแอดมิน",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
